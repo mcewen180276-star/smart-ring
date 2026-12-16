@@ -1,1 +1,1 @@
-plugins { id 'com.android.application' }; android { namespace 'com.mike.ring'; compileSdk 35; defaultConfig { applicationId 'com.mike.ring'; minSdk 31; targetSdk 35; versionCode 8; versionName '0.8' } }
+plugins { id 'com.android.application' }; android { namespace 'com.mike.ring'; compileSdk 35; defaultConfig { applicationId 'com.mike.ring'; minSdk 31; targetSdk 35; versionCode 9; versionName '0.9' } }
