@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+if command -v javac >/dev/null; then
+  javac -d "$OUT" app/src/main/java/com/mike/ring/RingProtocol.java tests/ProtocolTest.java
+else
+  java -m jdk.compiler/com.sun.tools.javac.Main -d "$OUT" app/src/main/java/com/mike/ring/RingProtocol.java tests/ProtocolTest.java
+fi
+java -cp "$OUT" com.mike.ring.ProtocolTest

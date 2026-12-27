@@ -1,4 +1,71 @@
-# Smart Ring Studio V0.8
-Experimental secondary-channel sleep and oxygen history retrieval. Preserves V0.7 heart history and package identity. Sync all runs heart history then sleep and oxygen. Secondary layouts and CRC are strict; incompatible replies are logged rather than displayed. Sleep and oxygen summaries persist locally, replacing the previous imported summary. Protocol references: https://github.com/robinojw/openring and https://github.com/orviwan/mcp-for-colmi-smartring/blob/master/docs/colmi_ble_protocol_spec.md . Request framing follows the ring-set protocol variant. No hardware or Android compilation test performed. Background service, live BPM, other sensors, Health Connect and cloud backup remain unimplemented. Build using existing GitHub Actions workflow.
+# Smart Ring Studio V1.0
+Native Android 12+ (package `com.mike.ring`, version code 10). This is a source project for your usual GitHub Actions build, not a precompiled APK.
 
-V0.9: Class selection, optional release/name, participating mode, class-labelled history and CSV. Existing four-column sessions remain readable. Raw packets are not BPM. No background service or new sensor protocol in this release.
+## IMPORTANT: keep your data and signing identity
+
+V0.9 used a fresh debug key on GitHub's temporary build runner. Android will only update an installed APK with the same signing identity. No new key can retrospectively match an unknown old key.
+
+1. **Do not uninstall V0.9 yet.** In Health, tap Export heart history CSV; in Classes, tap Share session history. Save both as plain text files (e.g. heart.csv and classes.csv). Copy the exported text including the header. Keep the old data until the new installation is verified.
+2. If you have the exact keystore that signed your installed V0.9, use that instead of creating a new identity. Encode it as base64, put the original password into the GitHub secret, and set alias/password secrets when different. Android retains private app data when the certificate matches. On first run V1.0 imports old CSVs and preserves preferences. The optional old raw optical stream stays in the app's private files; it is not decoded as BPM.
+3. If you cannot recover the old signing key, use the separately supplied **PRIVATE signing text file**. Add the two named values as GitHub Actions repository secrets; do not upload the private file to your repo. This new key is reusable for every future version, but the first installation may require a one-time uninstall of the old APK. Export your data first. Keep the key and passwords safe permanently.
+4. In your existing Smart Ring Studio repository, use Settings > Secrets and variables > Actions > New repository secret:
+   - `RING_KEYSTORE_B64` (base64 keystore)
+   - `RING_KEYSTORE_PASSWORD`
+   - `RING_KEY_ALIAS` only if you are reusing a key with an alias other than ringstudio
+   - `RING_KEY_PASSWORD` only if the key password differs from the store password
+5. Upload the **contents** of this zip (including hidden .github folder) to the repository root, replacing the previous source. Do not commit signing files. The Build signed Smart Ring Studio APK workflow runs on upload, tests the protocol, builds with Gradle/SDK 35, and verifies the APK signature. Download its artifact.
+6. To enable in-app updates, go to Actions > Build signed Smart Ring Studio APK > Run workflow, tick Publish versioned APK to GitHub Releases. A public release is required for the in-app unauthenticated update check. The app uses the build's GitHub repository by default; you can change it in More > Set GitHub repository. New version codes must increase and release notes must include a line `versionCode: 11` (or the future version code). The app checks for releases on opening or on demand, then lets you open the release and install the signed APK manually; Android still requires installation confirmation. The app does not silently install anything.
+7. If the previous installation cannot be updated, restore the two exported files via More > Import V0.9 heart CSV / Import V0.9 class CSV after the one-time reinstall. Old summary text/raw sensor files are not exported by V0.9's share functions. From V1.0 use Create backup to retain all structured readings, classes, markers and settings.
+
+## First run / pairing
+
+- In Android Settings, force stop the original QRing app temporarily (do not unpair or reset the ring).
+- Charge and wear the ring snugly. Open Smart Ring Studio and allow Nearby devices and notifications. In More, scan for the R-series ring and select it. Reconnect is automatic thereafter.
+- Today > Sync all imports retained history. The heart-rate request uses the date format confirmed by Mike's R10 log. Other sensor requests are attempted independently; unsupported replies/timeouts are reported in More > Compatibility & diagnostics. Only valid readings appear in graphs.
+- More > Set heart logging lets you explicitly request the ring's monitoring interval. Use Read monitoring to check the reported setting. Changing interval may affect battery life. The ring must accept the command for it to take effect.
+- To improve background reliability on Samsung, open Settings > Apps > Smart Ring Studio > Battery and choose Unrestricted, and allow the service notification. Android may still stop the process after a force-stop, reboot, battery restrictions or user action. Reopening reconnects. The app will recover an interrupted class as paused; missing samples are not made up.
+
+## Screens
+
+- **Today:** latest stored ring heart rate, sleep, temperature, oxygen, stress/HRV proxy, steps, distance, sync state and class status.
+- **Sleep:** actual versus recorded duration, stages, 30-day average with optional Friday/Saturday-night exclusion. Tap history graphs and select day/week/month/year or a date. The source is selectable.
+- **Health:** live heart and oxygen attempts, historical charts and CSV sharing, separate sources for stored and live ring readings. No medical diagnosis or estimated readings.
+- **Classes:** choose BodyCombat, BodyPump, Yoga, Pilates, Circuits, Boxercise, Gym Cardio, Seniors, Strength, Kettlebells, TRX, FitXR, walking, running, cycling, swimming or custom. Select Teaching, Practice, Participating or Off; optionally enter release/class name. Start, pause, resume, marker, finish; open saved classes for actual BPM readings, duration and track markers. If live samples were unavailable, the class may show a separately labelled graph of stored ring readings within the class window after sync. A class can start while disconnected; the timer runs but no real sensor values appear until the ring reconnects. Starting a class interrupts history sync.
+- **More:** six themes, automatic history sync interval, health logging, diagnostics, JSON backup and restore via device/Drive picker, updates and integration setup.
+
+## Health Connect (Android 14+)
+
+Optional read-only import of the previous 29 days from permitted contributors (heart rate, sleep, steps, spot oxygen). It requires those apps to have written data to Health Connect. Sources are kept separate to avoid mixing ring and watch data. Select the relevant HC source in Health or Sleep history. No automatic export to Health Connect and no Google account is required. All stored readings remain local except when you deliberately share or back up. Revoke health permissions from Android's Health Connect settings. Do not interpret the readings as clinical measurements.
+
+## Choreography integration contract (ring side implemented)
+
+The separate Choreography Notes & Music app needs a sender-side update. Manual recording works without it. In Smart Ring Studio > More > Choreography connection setup, copying the private pairing token enables the receiver. Regenerating the token invalidates the previous pairing. The service must already be running (persistent notification); opening Ring Studio starts it. Send a package-targeted broadcast with the same session ID across events:
+
+```java
+Intent event = new Intent("com.mike.ring.CLASS_EVENT")
+    .setPackage("com.mike.ring")
+    .putExtra("token", savedPairingToken)
+    .putExtra("sessionId", currentClassUuid)
+    .putExtra("event", "start")
+    .putExtra("kind", "BodyCombat")
+    .putExtra("mode", "Practice")
+    .putExtra("detail", "Release 105");
+context.sendBroadcast(event);
+```
+
+Supported events: start, pause, resume, track (extra `track`), finish. The token and same ID are required; Off should not send start. Store token securely in the choreography app. No arbitrary caller can start a class without the private token. No service is launched from a background broadcast alone.
+
+## Validation and known limitations
+
+- Ran the independent Java protocol tests: 22 checks passed, including your captured R10 header and first heart-rate packet, no-data/error responses, checksums, incomplete day rejection and synthetic decoder cases.
+- Java 17 syntax was parsed for all 6 source files; Android Manifest/drawable XML parsed. The Android SDK and Gradle are not installed in the preparation environment, so a full APK compilation is still required on GitHub Actions. Hardware/firmware-specific tests cannot be conducted remotely.
+- Heart-history packets were the confirmed feature of V0.6–0.9. Live HR/SpO2, steps, distance, sleep, oxygen history, HRV proxy, stress and skin temperature remain firmware-dependent; some R10 models may not return these formats. The parser deliberately rejects unknown/incomplete replies. HRV proxy is an index, not verified RMSSD in milliseconds. Temperature is skin temperature and not core temperature. Oxygen history is a low/high range; live oxygen is spot readings. No blood pressure, blood glucose or ECG estimates are fabricated. Some data may require enabling logging or charging/wearing the ring.
+- Suggested device smoke test: pair; confirm battery; run heart history; review previous days; attempt live HR for 90 seconds; start Practice BodyCombat and lock the screen for two minutes, reopen, finish and verify the saved class. Test disconnect/reconnect; then sleep/activity/oxygen/HRV/temperature separately, inspect the compatibility list, share diagnostics for any failures. Try a backup and subsequent restore. Build an update with the same signing key and verify data remains intact.
+
+## Build / protocol sources
+
+- Android Gradle Plugin 8.7.3, Gradle 8.9, Android SDK 35, Java 17; no external Android libraries.
+- Independent tests: `bash tests/run.sh`.
+- Optional local debug compile: `gradle assembleDebug` (debug signing is for testing only).
+- Public protocol references: https://colmi.puxtril.com/commands/ ; https://colmi.puxtril.com/bigdata/ ; https://tahnok.github.io/colmi_r02_client/colmi_r02_client/real_time.html ; https://tahnok.github.io/colmi_r02_client/colmi_r02_client/hr_settings.html . These are reverse-engineered related ring protocols, not a guarantee for R10 firmware.
+- Health Connect: https://developer.android.com/reference/android/health/connect/HealthConnectManager .

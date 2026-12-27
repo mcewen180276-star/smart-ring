@@ -1,1 +1,37 @@
-plugins { id 'com.android.application' }; android { namespace 'com.mike.ring'; compileSdk 35; defaultConfig { applicationId 'com.mike.ring'; minSdk 31; targetSdk 35; versionCode 9; versionName '0.9' } }
+plugins { id 'com.android.application' }
+
+def storePath = System.getenv('RING_KEYSTORE_PATH')
+def ringPassword = System.getenv('RING_KEYSTORE_PASSWORD')
+def keyAliasValue = System.getenv('RING_KEY_ALIAS') ?: 'ringstudio'
+def keyPasswordValue = System.getenv('RING_KEY_PASSWORD') ?: ringPassword
+def updateRepo = System.getenv('GITHUB_REPOSITORY') ?: ''
+android {
+    namespace 'com.mike.ring'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.mike.ring'
+        minSdk 31
+        targetSdk 35
+        versionCode 10
+        versionName '1.0'
+        buildConfigField 'String', 'UPDATE_REPO', '"' + updateRepo + '"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    if (storePath && ringPassword) {
+        signingConfigs {
+            release {
+                storeFile file(storePath)
+                storePassword ringPassword
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (storePath && ringPassword) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+}

@@ -1,5 +1,14 @@
-name: Build APK
-on: [push, workflow_dispatch]
+name: Build signed Smart Ring Studio APK
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish versioned APK to GitHub Releases
+        type: boolean
+        default: false
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,8 +21,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug
+      - name: Test protocol decoders
+        run: bash tests/run.sh
+      - name: Restore permanent signing key
+        env:
+          KEY: ${{ secrets.RING_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Missing RING_KEYSTORE_B64. See README before building."; exit 1; fi
+          umask 077
+          printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/ringstudio.keystore"
+      - name: Build signed APK
+        env:
+          RING_KEYSTORE_PASSWORD: ${{ secrets.RING_KEYSTORE_PASSWORD }}
+          RING_KEY_ALIAS: ${{ secrets.RING_KEY_ALIAS }}
+          RING_KEY_PASSWORD: ${{ secrets.RING_KEY_PASSWORD }}
+        run: |
+          test -n "$RING_KEYSTORE_PASSWORD"
+          export RING_KEYSTORE_PATH="$RUNNER_TEMP/ringstudio.keystore"
+          gradle assembleRelease --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/Smart-Ring-Studio-V1.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Smart-Ring-Studio-V1.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Ring-Studio-V0.9
-          path: app/build/outputs/apk/debug/*.apk
+          name: Smart-Ring-Studio-V1.0
+          path: dist/*.apk
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0 dist/Smart-Ring-Studio-V1.0.apk --title "Smart Ring Studio V1.0" --notes $'versionCode: 10\nPersistent connection, class recording, graphs and backup.'
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ringstudio.keystore"
