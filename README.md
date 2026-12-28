@@ -1,5 +1,18 @@
-# Smart Ring Studio V1.0
-Native Android 12+ (package `com.mike.ring`, version code 10). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+# Smart Ring Studio V1.0.1
+Native Android 12+ (package `com.mike.ring`, version code 11). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+
+## V1.0.1 connection fix (28 December 2026)
+
+The latest diagnostic showed only generic BLE services and service FEE9, not the R10 UART and history services. V1.0 could select any R-prefixed device and save its address before discovering the correct protocol. This version fixes that behavior.
+
+1. Update over V1.0 using the existing repository secrets (do NOT generate another key or uninstall the working installation).
+2. In More, choose **Forget saved ring** if V1.0 remembered the wrong device. This preserves readings and classes.
+3. Open the original QRing app temporarily to confirm your real ring's Bluetooth name and address (if displayed); charge/wake the ring, then force-stop QRing on this and other connected devices. Disable and re-enable phone Bluetooth if necessary.
+4. In Smart Ring Studio, tap **Scan for ring** and select the candidate matching QRing. The app prioritizes known advertised services, shows the address suffix and signal strength, and will only save a device after discovering the supported UART characteristics and subscribing to notifications. R1 alone is not considered a likely ring.
+5. If the ring is not listed, tap **Scan all devices** and select its exact matching name/address. Unknown devices remain unverified, and FEE9 alone will not be accepted as the R10 protocol.
+6. If the matching device still fails, share Bluetooth diagnostics and a screenshot of QRing's device information. The new diagnostics include candidate identity and service characteristic UUIDs. This is not an implementation of the unrelated FEE9 protocol.
+
+The 22 original protocol checks and 15 new discovery rule checks run in GitHub Actions. Physical Bluetooth testing is still required.
 
 ## IMPORTANT: keep your data and signing identity
 
