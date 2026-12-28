@@ -1,5 +1,16 @@
-# Smart Ring Studio V1.0.1
-Native Android 12+ (package `com.mike.ring`, version code 11). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+# Smart Ring Studio V1.0.2
+Native Android 12+ (package `com.mike.ring`, version code 12). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+
+## V1.0.2 direct connection
+
+QRing confirmed the user's R10 is working, but the phone's scan did not show its address. This update adds a manual Bluetooth-address connector and includes ring-like devices already known to Android in the scan screen. The device-specific address is not embedded in the source or APK.
+
+- Install the new signed APK over V1.0.1 using the existing GitHub secrets.
+- Open QRing to find the ring's exact Bluetooth MAC address on Me; charge the ring if needed. Force-stop QRing and any other ring app on phones/tablets that may be connected. Do not unbind or factory-reset.
+- In Smart Ring Studio open More > Connect by Bluetooth address and paste the address. Android will attempt a connection even if the device is not visible in scan results. On Android 13+ the client tries Android's default address handling, then public and random address modes if necessary. Each attempt may take up to 28 seconds.
+- Only a device that successfully negotiates the required UART service and notifications becomes the saved ring; future auto-reconnect uses the type that worked.
+- If it still cannot connect, toggle phone Bluetooth off/on, keep ring near the phone, retry, then share the diagnostic log. A direct connection cannot override another connected app/device or a ring that is not reachable.
+- Test result in preparation: 22 protocol checks + 28 discovery/address checks passed; full APK compilation still runs on GitHub Actions and physical connection needs testing.
 
 ## V1.0.1 connection fix (28 December 2026)
 

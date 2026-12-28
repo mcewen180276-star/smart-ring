@@ -17,6 +17,21 @@ final class RingDiscovery {
     static boolean candidate(String name,Collection<UUID> services,boolean saved,boolean all){
         return all||saved||protocolHint(services)||ringName(name);
     }
+    // Accept the MAC formats people copy from companion apps, but never an empty,
+    // all-zero or broadcast address. No address is embedded in the APK.
+    static String normalizeAddress(String input){
+        if(input==null)return null;
+        String s=input.trim().toUpperCase(Locale.ROOT);
+        if(s.matches("[0-9A-F]{12}"))s=s.replaceAll("(.{2})(?!$)","$1:");
+        else if(s.matches("[0-9A-F]{2}(?:-[0-9A-F]{2}){5}"))s=s.replace('-',':');
+        if(!s.matches("[0-9A-F]{2}(?::[0-9A-F]{2}){5}")||s.equals("00:00:00:00:00:00")||s.equals("FF:FF:FF:FF:FF:FF"))return null;
+        return s;
+    }
+    // -1 is Android's default cache/address resolution, 0 public, 1 random.
+    static int directType(int attempt,boolean explicitTypesSupported){
+        if(!explicitTypesSupported||attempt<=0)return -1;
+        return attempt==1?0:1;
+    }
     static String lastAddress(String address){return address==null?"":address.substring(Math.max(0,address.length()-5));}
     static int priority(boolean verified,boolean hint,boolean named,boolean rejected){
         return rejected?-1:verified?3:hint?2:named?1:0;

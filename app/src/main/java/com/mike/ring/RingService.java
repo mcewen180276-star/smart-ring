@@ -27,12 +27,12 @@ public final class RingService extends Service {
     final Map<String,ScanDevice> candidates=new LinkedHashMap<>();
     final Map<String,String> capabilities=new LinkedHashMap<>();
     final Set<String> rejected=new HashSet<>();
-    String pendingAddress=""; boolean scanEverything; int discoveryRetries,pendingAttempts;
+    String pendingAddress=""; boolean scanEverything,pendingDirect; int discoveryRetries,pendingAttempts,connectionType=-1; BluetoothDevice pendingScanDevice;
     static class ScanDevice {
-        String name,address; int rssi; boolean hint,named,fee9;
+        String name,address; int rssi; boolean hint,named,fee9; BluetoothDevice device; String knownFrom="";
         ScanDevice(String n,String a,int r,boolean h,boolean known,boolean f){name=n;address=a;rssi=r;hint=h;named=known;fee9=f;}
         String label(boolean verified,boolean rejected){
-            return name+" · "+RingDiscovery.lastAddress(address)+" · "+rssi+" dBm\n"+
+            return name+" · "+RingDiscovery.lastAddress(address)+(rssi==-127?" · "+knownFrom:" · "+rssi+" dBm")+"\n"+
                 (rejected?"Unsupported services":verified?"Previously verified ring":hint?"Ring service advertised":named?"Ring-like name — verify on connect":fee9?"Other BLE service (FEE9)":"Unverified Bluetooth device");
         }
     }
@@ -101,7 +101,8 @@ public final class RingService extends Service {
     long nextRetry,lastAttempt;
     void retryLater(){
         if(!pendingAddress.isEmpty()&&++pendingAttempts>2){
-            pendingAddress="";nextRetry=Long.MAX_VALUE;state("Could not verify device — scan again");return;
+            boolean direct=pendingDirect;pendingAddress="";pendingDirect=false;pendingScanDevice=null;nextRetry=Long.MAX_VALUE;
+            state(direct?"Could not reach entered address — force-stop QRing, toggle Bluetooth and retry":"Could not verify device — scan again");return;
         }
         nextRetry=System.currentTimeMillis()+Math.min(60000L,2000L*(1L<<Math.min(retry++,5)));
         state("Disconnected — will retry");
@@ -111,24 +112,65 @@ public final class RingService extends Service {
         if(manual){prefs.edit().putBoolean("auto",true).apply();nextRetry=0;}
         if(g!=null||connecting||scanning)return;
         String address=pendingAddress.isEmpty()?prefs.getString("ring",""):pendingAddress;
-        if(address.isEmpty()){state("No saved ring — scan to connect");nextRetry=Long.MAX_VALUE;return;}
+        if(address.isEmpty()){state("No saved ring — scan or enter Bluetooth address");nextRetry=Long.MAX_VALUE;return;}
         if(adapter==null||!adapter.isEnabled()){state("Bluetooth off");nextRetry=System.currentTimeMillis()+10000;return;}
-        try{connect(adapter.getRemoteDevice(address));}catch(Exception e){line("Reconnect: "+e);retryLater();}
+        try{connectAddress(address);}catch(Exception e){line("Reconnect: "+e);retryLater();}
+    }
+    /** Direct address connection does not need the ring to be present in scan results. */
+    private void connectAddress(String address){
+        int type=pendingAddress.isEmpty()?prefs.getInt("ringAddressType",-1):pendingDirect?RingDiscovery.directType(pendingAttempts,Build.VERSION.SDK_INT>=33):-1;
+        BluetoothDevice target;
+        if(!pendingAddress.isEmpty()&&!pendingDirect&&pendingScanDevice!=null&&address.equals(pendingScanDevice.getAddress())){
+            target=pendingScanDevice;
+        }else if(Build.VERSION.SDK_INT>=33&&(type==0||type==1)){
+            target=adapter.getRemoteLeDevice(address,type==0?BluetoothDevice.ADDRESS_TYPE_PUBLIC:BluetoothDevice.ADDRESS_TYPE_RANDOM);
+        }else{
+            type=-1;target=adapter.getRemoteDevice(address);
+        }
+        connectionType=type;
+        line("Address mode "+(type==0?"public":type==1?"random":"Android default")+(pendingDirect?" • direct attempt "+(pendingAttempts+1)+"/3":""));
+        connect(target);
+    }
+    public void connectDirect(String raw){
+        String address=RingDiscovery.normalizeAddress(raw);
+        if(address==null){state("Invalid Bluetooth address");return;}
+        if(!permission()||adapter==null||!adapter.isEnabled()){state("Enable Bluetooth and grant Nearby devices");return;}
+        if(session!=null){state("Finish your class before changing ring");return;}
+        stopScan();closeGatt();pendingAddress=address;pendingDirect=true;pendingScanDevice=null;
+        pendingAttempts=0;retry=0;nextRetry=0;rejected.remove(address);
+        // Remember the user's input for convenience, not as a verified ring.
+        prefs.edit().putString("lastManualAddress",address).apply();
+        try{connectAddress(address);}catch(Exception e){line("Direct connection: "+e);retryLater();}
     }
     public void scan(){scan(false);}
     public void scanAll(){scan(true);}
     private void scan(boolean all){
         if(!permission()||adapter==null||!adapter.isEnabled()){state("Enable Bluetooth and grant Nearby devices");return;}
         if(session!=null){state("Finish your class before changing ring");return;}
-        pendingAddress="";nextRetry=Long.MAX_VALUE;
+        pendingAddress="";pendingDirect=false;pendingScanDevice=null;nextRetry=Long.MAX_VALUE;
         closeGatt();stopScan();candidates.clear();rejected.clear();scanEverything=all;scanning=true;long token=++scanToken;
         state(all?"Scanning all Bluetooth devices…":"Scanning for compatible rings…");
+        // A device already connected to another app may not advertise. Also show ring-like
+        // devices known to the Android Bluetooth stack, without sending any commands.
+        try{
+            for(BluetoothDevice d:getSystemService(BluetoothManager.class).getConnectedDevices(BluetoothProfile.GATT))addKnown(d,"Android connected");
+            for(BluetoothDevice d:adapter.getBondedDevices())addKnown(d,"Android paired");
+        }catch(Exception e){line("Known devices: "+e.getMessage());}
         try{
             BluetoothLeScanner scanner=adapter.getBluetoothLeScanner();
             if(scanner==null)throw new IllegalStateException("Bluetooth scanner unavailable");
             scanner.startScan(Collections.emptyList(),new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scanCb);
-            h.postDelayed(()->{if(scanning&&scanToken==token){stopScan();state(candidates.isEmpty()?"No candidates — charge ring, force-stop QRing, then rescan":"Select your ring by name and address");}},20000);
+            h.postDelayed(()->{if(scanning&&scanToken==token){stopScan();state(candidates.isEmpty()?"No candidates — try Connect by Bluetooth address":"Select your ring by name and address");}},20000);
         }catch(Exception e){scanning=false;state("Scan failed: "+e.getMessage());}
+    }
+    void addKnown(BluetoothDevice d,String from){
+        String name=d.getName(),address=d.getAddress();
+        boolean named=RingDiscovery.ringName(name),saved=address.equals(prefs.getString("ring","")),entered=address.equals(prefs.getString("lastManualAddress",""));
+        if(!named&&!saved&&!entered)return;
+        if(candidates.containsKey(address))return;
+        ScanDevice sd=new ScanDevice(name==null||name.trim().isEmpty()?"Known ring address":name,address,-127,false,named,false);
+        sd.device=d;sd.knownFrom=from;candidates.put(address,sd);
+        line("Known "+sd.name+" / "+RingDiscovery.lastAddress(address)+" "+from);changed();
     }
     final ScanCallback scanCb=new ScanCallback(){
         @Override public void onScanResult(int type,ScanResult result){h.post(()->{
@@ -144,14 +186,14 @@ public final class RingService extends Service {
                 }
                 boolean saved=address.equals(prefs.getString("ring","")),hint=RingDiscovery.protocolHint(services),named=RingDiscovery.ringName(name),fee9=services.contains(RingDiscovery.FEE9);
                 ScanDevice previous=candidates.get(address);
-                if(previous==null&&!RingDiscovery.candidate(name,services,saved,scanEverything))return;
+                if(previous==null&&!RingDiscovery.candidate(name,services,saved||address.equals(prefs.getString("lastManualAddress","")),scanEverything))return;
                 // Scan responses can arrive separately: keep already observed names and service hints.
                 if(previous!=null){hint|=previous.hint;named|=previous.named;fee9|=previous.fee9;if(name==null||name.trim().isEmpty())name=previous.name;}
                 if(name==null||name.trim().isEmpty())name="Unnamed device";
                 if(previous==null){line("Candidate "+name+" / "+RingDiscovery.lastAddress(address)+" "+result.getRssi()+" dBm services="+services);}
                 if(previous==null||!name.equals(previous.name)||hint!=previous.hint||named!=previous.named||fee9!=previous.fee9||Math.abs(result.getRssi()-previous.rssi)>=6){
                     if(candidates.size()>=100&&previous==null)return;
-                    candidates.put(address,new ScanDevice(name,address,result.getRssi(),hint,named,fee9));changed();
+                    ScanDevice sd=new ScanDevice(name,address,result.getRssi(),hint,named,fee9);sd.device=d;candidates.put(address,sd);changed();
                 }
             }catch(Exception e){line("Scan: "+e.getMessage());}
         });}
@@ -162,21 +204,21 @@ public final class RingService extends Service {
         if(!candidates.containsKey(address))return;
         if(rejected.contains(address)){state("That device lacks the ring protocol. Choose another candidate");return;}
         if(session!=null){state("Finish your class before changing ring");return;}
-        pendingAddress=address;pendingAttempts=0;retry=0;nextRetry=0;
+        pendingAddress=address;pendingDirect=false;pendingScanDevice=candidates.get(address).device;pendingAttempts=0;retry=0;nextRetry=0;
         // Do not overwrite the saved ring until UART and notification setup have been verified.
-        try{connect(adapter.getRemoteDevice(address));}catch(Exception e){line("Pairing: "+e.getMessage());retryLater();}
+        try{connectAddress(address);}catch(Exception e){line("Pairing: "+e.getMessage());retryLater();}
     }
     public void forget(){
         if(session!=null){state("Finish your class first");return;}
-        pendingAddress="";nextRetry=Long.MAX_VALUE;
-        prefs.edit().remove("ring").remove("verifiedRing").putBoolean("auto",false).apply();
-        stopScan();closeGatt();state("Saved device forgotten — readings retained. Scan for your ring.");
+        pendingAddress="";pendingDirect=false;pendingScanDevice=null;nextRetry=Long.MAX_VALUE;
+        prefs.edit().remove("ring").remove("verifiedRing").remove("ringAddressType").putBoolean("auto",false).apply();
+        stopScan();closeGatt();state("Saved device forgotten — readings retained. Scan or enter its address.");
     }
     void connect(BluetoothDevice d){
         stopScan();closeGatt();connecting=true;ready=false;discoveryRetries=0;
         String name=d.getName();if(name==null)name="Device";
         line("Connect "+name+" / "+RingDiscovery.lastAddress(d.getAddress()));
-        state("Connecting to "+name+" · "+RingDiscovery.lastAddress(d.getAddress()));
+        state("Connecting to "+name+" · "+RingDiscovery.lastAddress(d.getAddress())+(pendingDirect?" ("+(pendingAttempts+1)+"/3)":""));
         try{
             g=d.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE);
             if(g==null)throw new IllegalStateException("No GATT connection");
@@ -185,8 +227,8 @@ public final class RingService extends Service {
     }
     void rejectDevice(BluetoothGatt x,String reason){
         String address=x.getDevice().getAddress();rejected.add(address);
-        if(address.equals(prefs.getString("ring","")))prefs.edit().remove("ring").remove("verifiedRing").putBoolean("auto",false).apply();
-        pendingAddress="";nextRetry=Long.MAX_VALUE;
+        if(address.equals(prefs.getString("ring","")))prefs.edit().remove("ring").remove("verifiedRing").remove("ringAddressType").putBoolean("auto",false).apply();
+        pendingAddress="";pendingDirect=false;pendingScanDevice=null;nextRetry=Long.MAX_VALUE;
         line("Rejected "+RingDiscovery.lastAddress(address)+": "+reason);
         closeGatt();state("Device lacks ring protocol — scan again");
     }
@@ -223,7 +265,9 @@ public final class RingService extends Service {
         @Override public void onCharacteristicWrite(BluetoothGatt x,BluetoothGattCharacteristic c,int s){h.post(()->{if(x!=g||!writing)return;writeToken++;writing=false;line("Write status "+s);if(s!=0){line("GATT write failed");closeGatt();retryLater();return;}h.postDelayed(()->pump(),80);});}
     };
     boolean subscribe(BluetoothGattCharacteristic c){try{if(c==null||!g.setCharacteristicNotification(c,true))return false;BluetoothGattDescriptor d=c.getDescriptor(CCCD);if(d==null)return false;d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);return g.writeDescriptor(d);}catch(Exception e){line(e.toString());return false;}}
-    void online(){ready=true;connecting=false;retry=0;nextRetry=0;String name=g.getDevice().getName();if(name==null||name.trim().isEmpty())name="Ring";prefs.edit().putString("ring",g.getDevice().getAddress()).putString("verifiedRing",g.getDevice().getAddress()).putBoolean("auto",true).apply();pendingAddress="";pendingAttempts=0;state(name+" connected");queue(tx,command(3));if(session==null)queue(tx,command(0x16,1));if(session!=null&&!session.paused){beginLive(1);}else if(prefs.getInt("syncMinutes",30)>0){h.postDelayed(()->{if(ready&&session==null&&!busy()&&liveKind==0)syncAll();},1200);}}
+    void online(){ready=true;connecting=false;retry=0;nextRetry=0;
+        if(Build.VERSION.SDK_INT>=35){int detected=g.getDevice().getAddressType();if(detected==BluetoothDevice.ADDRESS_TYPE_PUBLIC)connectionType=0;else if(detected==BluetoothDevice.ADDRESS_TYPE_RANDOM)connectionType=1;}
+        String name=g.getDevice().getName();if(name==null||name.trim().isEmpty())name="Ring";prefs.edit().putString("ring",g.getDevice().getAddress()).putString("verifiedRing",g.getDevice().getAddress()).putInt("ringAddressType",connectionType).putBoolean("auto",true).apply();pendingAddress="";pendingDirect=false;pendingScanDevice=null;pendingAttempts=0;state(name+" connected");queue(tx,command(3));if(session==null)queue(tx,command(0x16,1));if(session!=null&&!session.paused){beginLive(1);}else if(prefs.getInt("syncMinutes",30)>0){h.postDelayed(()->{if(ready&&session==null&&!busy()&&liveKind==0)syncAll();},1200);}}
     void queue(BluetoothGattCharacteristic c,byte[] p){if(!ready||g==null||c==null)return;writes.add(new Write(c,p));pump();}
     void pump(){
         if(writing||writes.isEmpty()||!ready||g==null)return;
@@ -234,7 +278,7 @@ public final class RingService extends Service {
     void closeGatt(){
         ready=false;connecting=false;secondary=false;tx=null;btx=null;writing=false;writeToken++;writes.clear();liveToken++;liveKind=0;liveValue=-1;lastLive=0;job=null;jobs.clear();syncRunning=false;operationToken++;if(g!=null){BluetoothGatt old=g;g=null;try{old.disconnect();old.close();}catch(Exception ignored){}}if(session!=null)liveStatus="Connection lost — class timer continuing";changed();
     }
-    public void disconnect(){pendingAddress="";nextRetry=Long.MAX_VALUE;prefs.edit().putBoolean("auto",false).apply();stopScan();closeGatt();state("Disconnected manually");}
+    public void disconnect(){pendingAddress="";pendingDirect=false;pendingScanDevice=null;nextRetry=Long.MAX_VALUE;prefs.edit().putBoolean("auto",false).apply();stopScan();closeGatt();state("Disconnected manually");}
     public boolean busy(){return syncRunning;}
     public void syncAll(){sync(0);}
     public void sync(int only){

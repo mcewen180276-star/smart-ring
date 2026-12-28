@@ -40,18 +40,18 @@ jobs:
           export RING_KEYSTORE_PATH="$RUNNER_TEMP/ringstudio.keystore"
           gradle assembleRelease --no-daemon
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Smart-Ring-Studio-V1.0.1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Smart-Ring-Studio-V1.0.1.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Smart-Ring-Studio-V1.0.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Smart-Ring-Studio-V1.0.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Ring-Studio-V1.0.1
+          name: Smart-Ring-Studio-V1.0.2
           path: dist/*.apk
       - name: Publish release
         if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.1 dist/Smart-Ring-Studio-V1.0.1.apk --title "Smart Ring Studio V1.0.1" --notes $'versionCode: 11\nImproved ring discovery, verified pairing and clearer diagnostics.'
+          gh release create v1.0.2 dist/Smart-Ring-Studio-V1.0.2.apk --title "Smart Ring Studio V1.0.2" --notes $'versionCode: 12\nDirect ring address connection with verified pairing and address-type fallback.'
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/ringstudio.keystore"

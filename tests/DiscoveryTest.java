@@ -25,6 +25,19 @@ public final class DiscoveryTest {
         check(RingDiscovery.priority(false,true,false,false)>RingDiscovery.priority(false,false,true,false),"advertised protocol above name");
         check(RingDiscovery.priority(true,true,true,true)<0,"rejected device last");
         check(RingDiscovery.lastAddress("01:23:45:67:89:AB").equals("89:AB"),"address suffix");
-        System.out.println("PASS: "+pass+" discovery checks");
+        check("A1:B2:C3:D4:E5:F6".equals(RingDiscovery.normalizeAddress("a1:b2:c3:d4:e5:f6")),"lowercase MAC");
+        check("A1:B2:C3:D4:E5:F6".equals(RingDiscovery.normalizeAddress(" a1b2c3d4e5f6 ")),"compact copy");
+        check("A1:B2:C3:D4:E5:F6".equals(RingDiscovery.normalizeAddress("A1-B2-C3-D4-E5-F6")),"hyphenated copy");
+        check(RingDiscovery.normalizeAddress(null)==null,"null");
+        check(RingDiscovery.normalizeAddress("R10_AABB")==null,"not an address");
+        check(RingDiscovery.normalizeAddress("AA:BB:CC:DD:EE")==null,"too short");
+        check(RingDiscovery.normalizeAddress("AA:BB:CC:DD:EE:GG")==null,"not hex");
+        check(RingDiscovery.normalizeAddress("00:00:00:00:00:00")==null,"zero address");
+        check(RingDiscovery.normalizeAddress("FF:FF:FF:FF:FF:FF")==null,"broadcast address");
+        check(RingDiscovery.directType(0,true)==-1,"auto first");
+        check(RingDiscovery.directType(1,true)==0,"public fallback");
+        check(RingDiscovery.directType(2,true)==1,"random fallback");
+        check(RingDiscovery.directType(2,false)==-1,"Android 12 compatible");
+        System.out.println("PASS: "+pass+" discovery and direct address checks");
     }
 }
