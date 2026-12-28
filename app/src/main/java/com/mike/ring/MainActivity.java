@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     static final String[] UNITS={"bpm","%","%","index","index","°C","steps","m","min","min","min","min","min","min"};
     final Handler h=new Handler(Looper.getMainLooper());RingStore store;RingService service;SharedPreferences prefs;boolean bound,rendered,starting,active,updaterStarted;int tab,theme,base,panel,panel2,ink,muted,accent,line,green,red,selectedMetric=0,period=1,selectedSource=0;long graphEnd=0; int lastVersion=-1;
     LinearLayout root,content,nav,header,deviceList,capList,sessionHistory;ScrollView scroll;
-    TextView status,battery,sync,live,clock,sessionLabel,stats,chartDetail,sleepDetail,sleepAvg;ChartView chart;
+    TextView status,battery,sync,live,clock,sessionLabel,stats,chartDetail,sleepDetail,sleepAvg,guidePreview,guideComparison;ChartView chart;
     TextView[] navLabels=new TextView[5];Map<String,TextView> dashboard=new LinkedHashMap<>();Map<String,TextView> captions=new LinkedHashMap<>();
     Spinner classType,classMode,historyFilter;EditText custom;String currentClass="",currentMode="Off",currentDetail="";
     int backupAction=0;boolean hcPending=false;String historyClass="All classes";
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
     }
     void show(int i){
         if(tab==3&&classType!=null&&classMode!=null&&custom!=null){currentClass=String.valueOf(classType.getSelectedItem());currentMode=String.valueOf(classMode.getSelectedItem());currentDetail=custom.getText().toString();}
-        tab=i;content.removeAllViews();dashboard.clear();captions.clear();chart=null;stats=null;chartDetail=null;sessionHistory=null;deviceList=null;capList=null;classType=null;classMode=null;custom=null;clock=null;sessionLabel=null;live=null;sync=null;sleepDetail=null;sleepAvg=null;
+        tab=i;content.removeAllViews();dashboard.clear();captions.clear();chart=null;stats=null;chartDetail=null;sessionHistory=null;deviceList=null;capList=null;classType=null;classMode=null;custom=null;clock=null;sessionLabel=null;live=null;sync=null;sleepDetail=null;sleepAvg=null;guidePreview=null;guideComparison=null;
         for(int j=0;j<navLabels.length;j++)if(navLabels[j]!=null)navLabels[j].setTextColor(j==i?accent:muted);
         if(i==0)today();else if(i==1)sleep();else if(i==2)health();else if(i==3)classes();else settings();
         scroll.scrollTo(0,0);refresh(true);
@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
     }
     void today(){
         pageTitle("Today",date(System.currentTimeMillis(),"EEEE, d MMMM"));
-        LinearLayout hero=card(content);title(hero,"Your ring at a glance");sync=text("Connect your R10 to sync",13,muted);hero.addView(sync);dual(hero,"Sync all",()->withRing(RingService::syncAll),"Ring settings",()->show(4));
+        LinearLayout hero=card(content);title(hero,"Your ring at a glance");sync=text("Connect your R10 to sync",13,muted);hero.addView(sync);dual(hero,"Sync all",()->withRing(RingService::syncAll),"Ring settings",()->show(4));button(hero,"Readings guide",this::guideIndex,false);
         LinearLayout r=row();r.setGravity(Gravity.TOP);content.addView(r);LinearLayout l=col(),rr=col();r.addView(l,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(10);r.addView(rr,lp);
         tile(l,"heart","♥ Heart rate","Latest stored reading",2,0);tile(rr,"sleep","☾ Actual sleep","Last recorded night",1,8);
         tile(l,"steps","Activity","Today's steps",2,6);tile(rr,"oxygen","Blood oxygen","Stored hourly low",2,1);
@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
     }
     void health(){
         pageTitle("Health","Your readings, history and live measurements.");
-        LinearLayout measure=card(content);title(measure,"Live measurement");live=text("Not measuring",17,ink);measure.addView(live);dual(measure,"Heart rate",()->withRing(s->s.measure(1)),"Blood oxygen",()->withRing(s->s.measure(3)));button(measure,"Stop measurement",()->withRing(s->{if(s.session!=null)toast("Pause or finish the class first");else s.stopLive();}),false);note(measure,"A reading only appears after the ring returns a valid value. Motion and fit may affect results.");
+        LinearLayout measure=card(content);title(measure,"Live measurement");live=text("Not measuring",17,ink);measure.addView(live);dual(measure,"Heart rate",()->withRing(s->s.measure(1)),"Blood oxygen",()->withRing(s->s.measure(3)));button(measure,"Stop measurement",()->withRing(s->{if(s.session!=null)toast("Pause or finish the class first");else s.stopLive();}),false);note(measure,"A reading only appears after the ring returns a valid value. Motion and fit may affect results.");button(measure,"Readings guide",this::guideIndex,false);
         LinearLayout c=card(content);title(c,"History");spinner(c,METRIC_NAMES,selectedMetric,p->{selectedMetric=p;refreshGraph();});addChart(c,false);button(c,"Sync selected sensor",()->withRing(s->s.sync(commandFor(selectedMetric))),false);button(c,"Share selected readings CSV",this::shareMetric,false);
     }
     int commandFor(int metric){return metric==0?0x15:metric==1||metric==2?0x2a:metric==3?0x39:metric==4?0x37:metric==5?0x25:metric==6||metric==7?0x43:0x27;}
@@ -116,6 +116,12 @@ public class MainActivity extends Activity {
         label(c,"Time range");spinner(c,new String[]{"Day","Week","Month","Year"},period,p->{period=p;refreshGraph();});dual(c,"Choose date",()->{Calendar d=Calendar.getInstance();new DatePickerDialog(this,(v,y,m,day)->{Calendar t=Calendar.getInstance();t.clear();t.set(y,m,day,23,59,59);graphEnd=Math.min(t.getTimeInMillis(),System.currentTimeMillis());refreshGraph();},d.get(Calendar.YEAR),d.get(Calendar.MONTH),d.get(Calendar.DAY_OF_MONTH)).show();},"Today",()->{graphEnd=0;refreshGraph();});
         chart=new ChartView(this,accent,muted,line);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(210));lp.topMargin=dp(16);c.addView(chart,lp);
         stats=bold("",14,ink);c.addView(stats);gap(c,5);chartDetail=text("",12,muted);c.addView(chartDetail);
+        gap(c,14);
+        LinearLayout guidance=col();guidance.setPadding(dp(12),dp(12),dp(12),dp(12));guidance.setBackground(shape(panel2,14));c.addView(guidance);
+        guidance.addView(bold("Understanding your readings",15,accent));gap(guidance,7);
+        guidePreview=text("",14,ink);guidePreview.setLineSpacing(dp(3),1f);guidance.addView(guidePreview);gap(guidance,7);
+        guideComparison=text("",12,muted);guideComparison.setLineSpacing(dp(3),1f);guidance.addView(guideComparison);
+        button(c,"Meaning, trends & guidance",()->showGuide(METRICS[selectedMetric]),false);
     }
     String source(){List<String> choices=store.sources();return choices.get(Math.max(0,Math.min(selectedSource,choices.size()-1)));}
     int rangeDays(){return new int[]{1,7,30,365}[period];}
@@ -129,6 +135,56 @@ public class MainActivity extends Activity {
         chart.update(points,rangeStart(),rangeEnd(),UNITS[selectedMetric],gap,bar);
         if(points.isEmpty())stats.setText("No readings • sync or select another date");else{double lo=Double.POSITIVE_INFINITY,hi=Double.NEGATIVE_INFINITY,n=0;for(RingProtocol.Point p:points){lo=Math.min(lo,p.value);hi=Math.max(hi,p.value);n+=p.value;}if(sum)stats.setText("Total "+number(n)+" "+UNITS[selectedMetric]+"  •  Average "+number(n/points.size()));else if(selectedMetric>=8)stats.setText("Average "+duration((long)(n/points.size()*60000))+"  •  "+points.size()+" records");else stats.setText("Avg "+number(n/points.size())+"  •  Low "+number(lo)+"  •  High "+number(hi)+" "+UNITS[selectedMetric]);}
         chartDetail.setText((selectedMetric==1&&!source().equals("Ring")?"Blood oxygen (spot readings)":METRIC_NAMES[selectedMetric])+" • "+source()+" • "+date(rangeStart(),"d MMM yyyy")+" – "+date(rangeEnd(),"d MMM yyyy")+" • "+raw.size()+" readings. Tap the chart.");
+        updateGuidance(raw);
+    }
+    void updateGuidance(List<RingProtocol.Point> raw){
+        if(guidePreview==null||guideComparison==null)return;
+        String key=METRICS[selectedMetric],src=source();
+        ReadingGuide.Entry guide=ReadingGuide.get(key);
+        guidePreview.setText(guide.meaning+"\n\n"+ReadingGuide.context(key,src,raw.size()));
+        if(raw.isEmpty()){guideComparison.setText("");guideComparison.setVisibility(View.GONE);return;}
+        ZoneId zone=ZoneId.systemDefault();
+        long start=rangeStart(),previousStart=Instant.ofEpochMilli(start).atZone(zone).minusDays(rangeDays()).toInstant().toEpochMilli();
+        List<RingProtocol.Point> old=store.list(key,src,previousStart,start-1);
+        Double now=ReadingGuide.observed(key,raw),before=ReadingGuide.observed(key,old);
+        if(now==null||before==null){guideComparison.setText("No previous matching date range with readings to compare.");guideComparison.setVisibility(View.VISIBLE);return;}
+        String kind=ReadingGuide.total(key)?"Recorded total":"Recorded average";
+        guideComparison.setText(kind+" · "+src+"\nSelected: "+guideValue(now)+" ("+raw.size()+" readings)\nPrevious "+rangeDays()+" days ("+date(previousStart,"d MMM")+" – "+date(start-1,"d MMM")+"): "+guideValue(before)+" ("+old.size()+" readings)\nDifferent recording coverage or a partial day can affect comparisons. Not a health rating.");
+        guideComparison.setVisibility(View.VISIBLE);
+    }
+    String guideValue(double v){return selectedMetric>=8?duration(Math.round(v)*60000L):number(v)+" "+UNITS[selectedMetric];}
+    ScrollView guideScroll(LinearLayout body){ScrollView sv=new ScrollView(this);sv.setFillViewport(false);sv.addView(body);return sv;}
+    LinearLayout guideBody(){LinearLayout b=col();b.setBackgroundColor(panel);b.setPadding(dp(18),dp(16),dp(18),dp(18));return b;}
+    void guideSection(LinearLayout b,String heading,String msg){gap(b,10);b.addView(bold(heading,15,accent));gap(b,5);TextView t=text(msg,14,ink);t.setLineSpacing(dp(4),1f);b.addView(t);}
+    void guideLink(LinearLayout b,String heading,String url){button(b,heading+" ↗",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception x){toast("No browser available.");}},false);}
+    void guideDialog(LinearLayout body){
+        AlertDialog d=new AlertDialog.Builder(this).setView(guideScroll(body)).setPositiveButton("Close",null).create();
+        d.show();d.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);
+        if(d.getWindow()!=null)d.getWindow().setBackgroundDrawable(shape(panel,20));
+
+    }
+    void showGuide(String key){
+        ReadingGuide.Entry g=ReadingGuide.get(key);if(g==null)return;
+        LinearLayout b=guideBody();b.addView(bold(g.title,23,ink));guideSection(b,"What it measures",g.meaning);
+        guideSection(b,"Useful context",g.reference);
+        guideSection(b,"How to read your trends",g.trend);
+        guideSection(b,"Practical guidance",g.action);
+        guideSection(b,"Limitations",g.limit);
+        guideSection(b,"When to seek help",ReadingGuide.SAFETY);
+        gap(b,8);title(b,"Learn more");guideLink(b,g.source,g.link);
+        if(key.equals("class"))guideLink(b,"British Heart Foundation · Heart rate and exercise",ReadingGuide.HEART);
+        if(Arrays.asList("sleep","recorded","light","deep","rem","awake").contains(key))guideLink(b,"AASM · Consumer sleep trackers",ReadingGuide.DEVICE);
+        guideLink(b,"NHS inform · When to seek medical help",ReadingGuide.URGENT);
+        guideDialog(b);
+    }
+    void guideIndex(){
+        LinearLayout b=guideBody();b.addView(bold("Readings guide",23,ink));gap(b,8);note(b,"Explore each measurement, what affects it and how to interpret your own trends.");
+        AlertDialog dialog=new AlertDialog.Builder(this).setView(guideScroll(b)).setPositiveButton("Close",null).create();
+        title(b,"Health & activity");
+        for(int i=0;i<METRICS.length;i++){if(i==8){gap(b,15);title(b,"Sleep");}final String key=METRICS[i];button(b,ReadingGuide.get(key).title,()->{dialog.dismiss();showGuide(key);},false);}
+        gap(b,15);title(b,"Classes");button(b,"Understanding class readings",()->{dialog.dismiss();showGuide("class");},false);
+        guideSection(b,"About your readings",ReadingGuide.SAFETY);guideLink(b,"NHS inform · When to seek medical help",ReadingGuide.URGENT);
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);if(dialog.getWindow()!=null)dialog.getWindow().setBackgroundDrawable(shape(panel,20));
     }
     void refreshSleep(){
         if(sleepDetail==null)return;String src=source();RingProtocol.Point p=store.latest("sleep",src);if(p==null){String prior=src.equals("Ring")?prefs.getString("sleepHistory",""):"";sleepDetail.setText(prior.isEmpty()?"No validated sleep history yet.": "Previous imported summary:\n"+prior);sleepAvg.setText("");return;}
@@ -145,7 +201,7 @@ public class MainActivity extends Activity {
         live=bold("— bpm",24,ink);live.setGravity(Gravity.CENTER);gap(c,10);c.addView(live);
         dual(c,"Start class",()->withRing(s->{if("Off".equals(String.valueOf(classMode.getSelectedItem()))){toast("Choose Teaching, Practice or Participating");return;}if(s.session!=null){toast("A class is already recording");return;}prefs.edit().putString("lastDetail",custom.getText().toString()).apply();s.startClass(String.valueOf(classType.getSelectedItem()),String.valueOf(classMode.getSelectedItem()),custom.getText().toString());refresh(true);}),"Finish & save",()->withRing(s->{s.finishClass();refresh(true);}));
         dual(c,"Pause / resume",()->withRing(s->{if(s.session!=null){if(s.session.paused)s.resumeClass();else s.pauseClass();refresh(true);}}),"Add track marker",()->{if(service==null||service.session==null){toast("Start class first");return;}EditText e=new EditText(this);e.setHint("Track name");new AlertDialog.Builder(this).setTitle("Track marker").setView(e).setPositiveButton("Save",(d,w)->service.track(e.getText().toString().trim().isEmpty()?"Track":e.getText().toString().trim())).setNegativeButton("Cancel",null).show();});
-        note(c,"Recording continues through the Bluetooth service while you use your choreography app or lock the screen. The timer keeps going when the ring disconnects; missing heart-rate data stays missing.");
+        note(c,"Recording continues through the Bluetooth service while you use your choreography app or lock the screen. The timer keeps going when the ring disconnects; missing heart-rate data stays missing.");button(c,"Understanding class readings",()->showGuide("class"),false);
         LinearLayout hist=card(content);title(hist,"Class history");String[] filters=new String[CLASS_TYPES.length+1];filters[0]="All classes";System.arraycopy(CLASS_TYPES,0,filters,1,CLASS_TYPES.length);spinner(hist,filters,indexOf(filters,historyClass,0),p->{historyClass=filters[p];refreshClassHistory();});sessionHistory=col();hist.addView(sessionHistory);button(hist,"Share class history CSV",this::shareSessions,false);
     }
     void refreshClassHistory(){
@@ -157,12 +213,14 @@ public class MainActivity extends Activity {
             List<RingProtocol.Point> historic=store.list("heart","Ring",s.start,s.end);
             if(!historic.isEmpty()){title(body,"Stored ring readings during class");note(body,historic.size()+" readings from the ring history, not a continuous workout stream.");ChartView fallback=new ChartView(this,accent,muted,line);body.addView(fallback,new LinearLayout.LayoutParams(-1,dp(190)));fallback.update(historic,s.start,Math.max(s.start+1,s.end),"bpm",300000,false);}
         }
+        button(body,"What your class readings mean",()->showGuide("class"),false);
         List<String> marks=store.markers(s.start);if(!marks.isEmpty())note(body,"Track markers\n"+String.join("\n",marks));
         ScrollView sv=new ScrollView(this);sv.addView(body);new AlertDialog.Builder(this).setTitle(s.kind).setView(sv).setPositiveButton("Close",null).setNeutralButton("Share",(d,w)->{StringBuilder a=new StringBuilder("timestamp_ms,bpm\n");for(RingProtocol.Point pt:p)a.append(pt.time).append(',').append(pt.value).append('\n');share(a.toString(),"Class readings");}).setNegativeButton("Delete",(d,w)->new AlertDialog.Builder(this).setMessage("Delete this saved class and its live readings?").setPositiveButton("Delete",(x,y)->{store.deleteSession(s.start);refreshClassHistory();}).setNegativeButton("Cancel",null).show()).show();
     }
     void settings(){
         pageTitle("Settings","Device, appearance, backups and updates.");
         LinearLayout dev=card(content);title(dev,"Ring connection");sync=text("Not connected",13,muted);dev.addView(sync);dual(dev,"Reconnect",()->withRing(s->s.reconnect(true)),"Scan for ring",()->withRing(RingService::scan));button(dev,"Connect by Bluetooth address",this::directRingDialog,true);deviceList=col();dev.addView(deviceList);dual(dev,"Scan all devices",()->withRing(RingService::scanAll),"Forget saved ring",()->new AlertDialog.Builder(this).setTitle("Forget saved device?").setMessage("Your readings and class history will be kept. Scan to select the correct ring again.").setPositiveButton("Forget",(d,w)->withRing(RingService::forget)).setNegativeButton("Cancel",null).show());note(dev,"Compatible service advertisements appear first. Match the name and last address digits with QRing. Other devices must pass a protocol check before saving.");dual(dev,"Read battery",()->withRing(RingService::battery),"Disconnect",()->withRing(RingService::disconnect));label(dev,"Automatic sync interval");int[] mins={0,15,30,60,120};int existing=prefs.getInt("syncMinutes",30),idx=2;for(int i=0;i<mins.length;i++)if(mins[i]==existing)idx=i;spinner(dev,new String[]{"Off","15 minutes","30 minutes","1 hour","2 hours"},idx,p->prefs.edit().putInt("syncMinutes",mins[p]).apply());dual(dev,"Read monitoring",()->withRing(RingService::readSettings),"Set heart logging",()->new AlertDialog.Builder(this).setTitle("Ring heart logging interval").setItems(new String[]{"Every 5 min","Every 10 min","Every 15 min","Every 30 min","Every 60 min","Turn off"},(d,w)->withRing(s->s.monitor(new int[]{5,10,15,30,60,0}[w]))).setNegativeButton("Cancel",null).show());note(dev,"Keep QRing force stopped while using this app. A persistent notification keeps the service running. Samsung battery restrictions or a force-stop can still end it.");
+        LinearLayout education=card(content);title(education,"Understanding your readings");note(education,"Meanings, typical context, trends, measurement limitations and practical guidance.");button(education,"Open readings guide",this::guideIndex,false);
         LinearLayout app=card(content);title(app,"Appearance");spinner(app,THEME_NAMES,theme,p->{if(p!=theme){theme=p;prefs.edit().putInt("theme",p).apply();colors();setup();}});
         LinearLayout hc=card(content);title(hc,"Health Connect");note(hc,"Optional imports on Android 14+. Imported readings are separate from your direct ring data. No automatic uploads.");button(hc,"Import last 29 days",this::requestHealth,true);button(hc,"Open Health Connect settings",()->{try{startActivity(new Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"));}catch(Exception e){toast("Open Health Connect in Android Settings.");}},false);
         LinearLayout backup=card(content);title(backup,"Backup & restore");note(backup,"Save a private JSON backup to your device or Google Drive using the Android file picker. Restore merges matching records without duplicating them.");dual(backup,"Create backup",()->filePicker(1),"Restore backup",()->filePicker(2));button(backup,"Import V0.9 heart CSV",()->filePicker(3),false);button(backup,"Import V0.9 class CSV",()->filePicker(4),false);

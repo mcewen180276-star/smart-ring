@@ -1,5 +1,16 @@
-# Smart Ring Studio V1.0.2
-Native Android 12+ (package `com.mike.ring`, version code 12). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+# Smart Ring Studio V1.0.3
+Native Android 12+ (package `com.mike.ring`, version code 13). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+
+## V1.0.3 — Understanding your readings
+
+Built from the working V1.0.2 direct-connection project. Bluetooth service, discovery, protocol decoding, database, Health Connect import, chart rendering, app package and existing signing configuration are unchanged. Install as an update with the same GitHub signing secrets; do not uninstall, forget or re-pair the ring. Make an optional backup first.
+
+- Today, Health and Settings have a **Readings guide**, covering all 14 graph metrics and class readings. Each guide gives the meaning, useful context, how to follow trends, practical suggestions, device limits and links to published information.
+- Health and Sleep charts have a compact explanation, a measurement-specific data-quality note, and a detailed guidance button. Where available, compare the recorded mean (or total for steps/distance) with the immediately preceding equal-length calendar window, using the **same source**. Both sample counts are shown. Partial days, sparse data and unequal coverage can affect comparisons; missing readings are not zero. These are descriptive summaries, not personalised medical assessments or alerts.
+- Classes and saved session details link to class-specific guidance on sampled heart rate, activity, effort and recovery. There is no automatic training prescription.
+- The HRV proxy and stress index have no assigned normal ranges. Skin temperature is not core temperature, and ring sleep stages and oxygen readings are estimates. General clinical context is explicitly distinguished from device-specific targets. Symptoms take priority over the ring. Guidance is local, offline and available even when the ring is disconnected.
+- Sources linked inside the app include the [British Heart Foundation](https://www.bhf.org.uk/informationsupport/heart-matters-magazine/medical/ask-the-experts/heart-rate-exercise), [FDA pulse oximetry guidance](https://www.fda.gov/consumers/consumer-updates/pulse-oximeter-basics), [Cleveland Clinic HRV](https://my.clevelandclinic.org/health/diseases/21773-heart-rate-variability-hrv), [NHS adult activity](https://www.nhs.uk/live-well/exercise/physical-activity-guidelines-for-adults-aged-19-to-64/), [NHS inform sleep](https://www.nhsinform.scot/illnesses-and-conditions/mental-health/insomnia), [NIH sleep stages](https://www.nhlbi.nih.gov/health/sleep/stages-of-sleep) and [AASM consumer sleep technology](https://pmc.ncbi.nlm.nih.gov/articles/PMC5940440/). External links need a browser and internet connection.
+- Run `bash tests/run.sh` for the protocol, discovery and reading guide checks. Full Android compilation and signed APK creation occur in GitHub Actions; on-device UI verification remains necessary.
 
 ## V1.0.2 direct connection
 
