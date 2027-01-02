@@ -1,5 +1,13 @@
-# Smart Ring Studio V1.0.4
-Native Android 12+ (package `com.mike.ring`, version code 14). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+# Smart Ring Studio V1.0.5
+Native Android 12+ (package `com.mike.ring`, version code 15). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+
+## V1.0.5 — Studio visual refresh
+
+- New Midnight dashboard inspired by Mike's mockups: sleep and heart-rate headline cards, colour-coded metric icons, mint sync control, steps / oxygen / HRV / skin temperature and today's completed workouts. Tap a metric to see its history.
+- Sleep: large actual sleep duration, comparison with earlier records in the previous 30 calendar days, proportional stage bar, real stage durations, bedtime / wake time / recorded interval, metric chips and lavender trend bars with the latest plotted day in mint. The existing optional Friday/Saturday-night exclusion is respected. Missing readings are blank, not fabricated; partial stage data is labelled.
+- Health: selected reading and gradient charts, compact history controls, selectable readings and the existing guide. Classes: prominent timer, heart rate and sample status. Settings and navigation share the same rounded-card and button styling. All six themes remain available.
+- No changes to the ring protocol, class recording service, stored readings/schema, pairing, package or signing configuration. Build with the existing GitHub secrets and install over the current APK. Only display logic and version metadata have changed.
+- Run the included JVM tests and workout-query tests. The Android build and physical-device layout/connection verification must still be completed in GitHub Actions and on the phone/tablet.
 
 ## V1.0.4 — Continuous class recording and Today workouts
 
