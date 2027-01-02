@@ -1,5 +1,14 @@
-# Smart Ring Studio V1.0.3
-Native Android 12+ (package `com.mike.ring`, version code 13). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+# Smart Ring Studio V1.0.4
+Native Android 12+ (package `com.mike.ring`, version code 14). This is a source project for your usual GitHub Actions build, not a precompiled APK.
+
+## V1.0.4 — Continuous class recording and Today workouts
+
+- The Today screen now shows classes completed on the current local calendar date (by finish time), total completed duration, and each workout's duration, recorded mean/peak BPM and number of valid live samples. Tap a workout for its graph. Saved classes without readings remain visible and explicitly say no live HR recorded. Previously saved workouts are included without database migration.
+- Class capture uses its own foreground-service stream, separate from spot measurements. It begins with the documented QRing-family realtime-heart-rate selector 6, sends realtime requests every five seconds, and tries continue/legacy polling and a bounded stop/restart if no valid pulse arrives. It then rotates through the ordinary HR selector 1 and its older start variant. Only plausible, checksum-valid BPM on the primary UART is saved. Raw optical waveform or error packets are not BPM. Exact cadence depends on the firmware and sensor contact; the R10 hardware has not yet been tested with these new commands.
+- Class recording continues after locking the screen or moving to the choreography app, subject to Android keeping the existing foreground service alive. A pause/finish cancels outstanding measurement requests; reconnect restarts capture. Data gaps remain visible and are not filled with invented values. Standalone measurements still time out independently. The workout timer continues while the sensor reconnects.
+- Class screen shows current BPM, live sample count and age of the latest reading; no previous BPM is presented as live after the sensor falls silent. Class history no longer rebuilds for each HR update.
+- No package, signing key, Bluetooth pairing/discovery or database schema change. Update over V1.0.3 using the existing GitHub secrets. Older class records are retained; the update cannot recover missing historic live samples.
+- **Hardware test:** start a class in Practice mode with the ring comfortably snug. Wait for BPM and watch the saved sample count increase for at least two minutes, including with the screen locked. Finish & save; confirm the Today workout row and tap it for the chart. If no valid readings arrive, share More > Bluetooth diagnostic log after the test, rather than resetting or re-pairing. Firmware protocol references: [Colmi data request and realtime HR](https://colmi.puxtril.com/commands/), [modern real-time start/continue/stop](https://tahnok.github.io/colmi_r02_client/colmi_r02_client/real_time.html), [older HR start and poll variant](https://tahnok.github.io/colmi_r02_client/colmi_r02_client/real_time_hr.html). These are protocol references, not verification on this particular R10.
 
 ## V1.0.3 — Understanding your readings
 

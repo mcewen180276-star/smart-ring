@@ -55,6 +55,21 @@ public final class RingStore extends SQLiteOpenHelper {
     }
     Session session(Cursor c){Session s=new Session();s.start=c.getLong(0);s.end=c.getLong(1);s.kind=c.getString(2);s.mode=c.getString(3);s.detail=c.getString(4);s.active=c.getInt(5)!=0;s.paused=c.getInt(6)!=0;s.activeMs=c.getLong(7);s.segment=c.getLong(8);s.packets=c.getInt(9);return s;}
     List<Session> sessions(){List<Session> out=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT * FROM sessions ORDER BY start DESC",null)){while(c.moveToNext())out.add(session(c));}return out;}
+    List<Session> completedBetween(long from,long until){
+        List<Session> out=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT * FROM sessions WHERE active=0 AND end>=? AND end<? ORDER BY end DESC,start DESC",new String[]{""+from,""+until})){while(c.moveToNext())out.add(session(c));}
+        return out;
+    }
+    static final class SessionSummary {
+        final int count,peak;final double average;
+        SessionSummary(int n,double avg,int max){count=n;average=avg;peak=max;}
+    }
+    SessionSummary sampleSummary(long id){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*),AVG(bpm),MAX(bpm) FROM samples WHERE session=?",new String[]{""+id})){
+            if(c.moveToFirst()&&c.getInt(0)>0)return new SessionSummary(c.getInt(0),c.getDouble(1),c.getInt(2));
+        }
+        return new SessionSummary(0,0,0);
+    }
     Session active(){try(Cursor c=getReadableDatabase().rawQuery("SELECT * FROM sessions WHERE active=1 ORDER BY start DESC LIMIT 1",null)){return c.moveToFirst()?session(c):null;}}
     void save(Session s){ContentValues v=new ContentValues();v.put("start",s.start);v.put("end",s.end);v.put("kind",s.kind);v.put("mode",s.mode);v.put("detail",s.detail);v.put("active",s.active?1:0);v.put("paused",s.paused?1:0);v.put("active_ms",s.activeMs);v.put("segment",s.segment);v.put("packets",s.packets);getWritableDatabase().insertWithOnConflict("sessions",null,v,SQLiteDatabase.CONFLICT_REPLACE);}
     void sample(long start,long ts,int bpm){ContentValues v=new ContentValues();v.put("session",start);v.put("ts",ts);v.put("bpm",bpm);getWritableDatabase().insertWithOnConflict("samples",null,v,SQLiteDatabase.CONFLICT_REPLACE);}

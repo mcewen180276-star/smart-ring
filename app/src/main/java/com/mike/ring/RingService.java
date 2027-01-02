@@ -45,7 +45,7 @@ public final class RingService extends Service {
         return result;
     }
     final StringBuilder log=new StringBuilder();
-    RingStore.Session session; PowerManager.WakeLock wake; String bridgeId=""; boolean bridgeRegistered;
+    RingStore.Session session; int completedRevision; ClassHeartStream classHeart; long lastPulseElapsed; boolean classStartPending; PowerManager.WakeLock wake; String bridgeId=""; boolean bridgeRegistered;
     final ArrayDeque<Job> jobs=new ArrayDeque<>();Job job;int successes,failures,readCount;
     final ArrayDeque<Write> writes=new ArrayDeque<>();boolean writing;
     static class Job {
@@ -91,11 +91,15 @@ public final class RingService extends Service {
     final Runnable tick=new Runnable(){public void run(){
         if(stopped)return;
         long now=System.currentTimeMillis();
-        if(session!=null&&!session.paused){session.end=now;store.save(session);}
+        if(session!=null&&!session.paused){session.end=now;store.save(session);if(wake==null||!wake.isHeld())holdWake();}
         int minutes=prefs.getInt("syncMinutes",30);
         if(ready&&session==null&&liveKind==0&&!busy()&&minutes>0&&now-lastSync>=minutes*60000L&&now-lastAttempt>60000L)syncAll();
         if(g==null&&!connecting&&!scanning&&(!pendingAddress.isEmpty()||prefs.getBoolean("auto",true))&&now>=nextRetry)reconnect(false);
-        if(liveKind!=0&&liveValue>0&&lastLive>0&&now-lastLive>20000){liveValue=-1;liveStatus="Waiting for a fresh reading";changed();}
+        if(liveKind!=0&&liveValue>0&&lastPulseElapsed>0&&SystemClock.elapsedRealtime()-lastPulseElapsed>ClassHeartStream.STALE_MS){liveValue=-1;liveStatus="Waiting for a fresh reading";changed();}
+        if(ready&&session!=null&&!session.paused){
+            if(classHeart==null&&!classStartPending&&liveKind==0)startClassStream(0,0);
+            else if(classHeart!=null&&liveKind==1&&!writing&&writes.isEmpty())checkClassStream();
+        }
         h.postDelayed(this,1000);
     }};
     long nextRetry,lastAttempt;
@@ -267,7 +271,7 @@ public final class RingService extends Service {
     boolean subscribe(BluetoothGattCharacteristic c){try{if(c==null||!g.setCharacteristicNotification(c,true))return false;BluetoothGattDescriptor d=c.getDescriptor(CCCD);if(d==null)return false;d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);return g.writeDescriptor(d);}catch(Exception e){line(e.toString());return false;}}
     void online(){ready=true;connecting=false;retry=0;nextRetry=0;
         if(Build.VERSION.SDK_INT>=35){int detected=g.getDevice().getAddressType();if(detected==BluetoothDevice.ADDRESS_TYPE_PUBLIC)connectionType=0;else if(detected==BluetoothDevice.ADDRESS_TYPE_RANDOM)connectionType=1;}
-        String name=g.getDevice().getName();if(name==null||name.trim().isEmpty())name="Ring";prefs.edit().putString("ring",g.getDevice().getAddress()).putString("verifiedRing",g.getDevice().getAddress()).putInt("ringAddressType",connectionType).putBoolean("auto",true).apply();pendingAddress="";pendingDirect=false;pendingScanDevice=null;pendingAttempts=0;state(name+" connected");queue(tx,command(3));if(session==null)queue(tx,command(0x16,1));if(session!=null&&!session.paused){beginLive(1);}else if(prefs.getInt("syncMinutes",30)>0){h.postDelayed(()->{if(ready&&session==null&&!busy()&&liveKind==0)syncAll();},1200);}}
+        String name=g.getDevice().getName();if(name==null||name.trim().isEmpty())name="Ring";prefs.edit().putString("ring",g.getDevice().getAddress()).putString("verifiedRing",g.getDevice().getAddress()).putInt("ringAddressType",connectionType).putBoolean("auto",true).apply();pendingAddress="";pendingDirect=false;pendingScanDevice=null;pendingAttempts=0;state(name+" connected");queue(tx,command(3));if(session==null)queue(tx,command(0x16,1));if(session!=null&&!session.paused){startClassStream(0,0);}else if(prefs.getInt("syncMinutes",30)>0){h.postDelayed(()->{if(ready&&session==null&&!busy()&&liveKind==0)syncAll();},1200);}}
     void queue(BluetoothGattCharacteristic c,byte[] p){if(!ready||g==null||c==null)return;writes.add(new Write(c,p));pump();}
     void pump(){
         if(writing||writes.isEmpty()||!ready||g==null)return;
@@ -276,7 +280,7 @@ public final class RingService extends Service {
         h.postDelayed(()->{if(writing&&token==writeToken){line("Write timeout");closeGatt();retryLater();}},5000);
     }
     void closeGatt(){
-        ready=false;connecting=false;secondary=false;tx=null;btx=null;writing=false;writeToken++;writes.clear();liveToken++;liveKind=0;liveValue=-1;lastLive=0;job=null;jobs.clear();syncRunning=false;operationToken++;if(g!=null){BluetoothGatt old=g;g=null;try{old.disconnect();old.close();}catch(Exception ignored){}}if(session!=null)liveStatus="Connection lost — class timer continuing";changed();
+        ready=false;connecting=false;secondary=false;tx=null;btx=null;writing=false;writeToken++;writes.clear();liveToken++;classHeart=null;classStartPending=false;liveKind=0;liveValue=-1;lastLive=0;lastPulseElapsed=0;job=null;jobs.clear();syncRunning=false;operationToken++;if(g!=null){BluetoothGatt old=g;g=null;try{old.disconnect();old.close();}catch(Exception ignored){}}if(session!=null)liveStatus="Connection lost — class timer continuing";changed();
     }
     public void disconnect(){pendingAddress="";pendingDirect=false;pendingScanDevice=null;nextRetry=Long.MAX_VALUE;prefs.edit().putBoolean("auto",false).apply();stopScan();closeGatt();state("Disconnected manually");}
     public boolean busy(){return syncRunning;}
@@ -316,23 +320,81 @@ public final class RingService extends Service {
         if(c==3&&u(p,1)<=100){battery=u(p,1);changed();}
         if(c==0x73&&u(p,1)==12&&u(p,2)<=100){battery=u(p,2);changed();}
         if(c==0x16&&(u(p,1)==1||u(p,1)==2)){monitorStatus="Heart logging "+(u(p,2)==1?"on • "+u(p,3)+" min":u(p,2)==2?"off":"unknown");changed();}
-        if(liveKind!=0){Integer v=RingProtocol.live(p,liveKind);if(v!=null)recordValue(v);else if(c==0x69&&u(p,1)==liveKind&&u(p,2)!=0){liveStatus="Sensor waiting / error "+u(p,2);changed();}}
+        if(channel.equals(RX)&&liveKind!=0){
+            Integer v=classHeart==null?RingProtocol.live(p,liveKind):classHeart.decode(p);
+            if(v!=null)recordValue(v);
+            else if(c==0x69&&u(p,1)==(classHeart==null?liveKind:classHeart.sensor())&&u(p,2)!=0){liveStatus="Sensor waiting / error "+u(p,2);changed();}
+        }
     }
     public void battery(){queue(tx,command(3));}
-    public void readSettings(){if(ready&&!busy()&&liveKind==0){monitorStatus="Reading heart logging settings…";queue(tx,command(0x16,1));changed();}else{monitorStatus="Connect ring and finish current operation";changed();}}
+    public void readSettings(){if(ready&&!busy()&&liveKind==0&&session==null){monitorStatus="Reading heart logging settings…";queue(tx,command(0x16,1));changed();}else{monitorStatus="Connect ring and finish current operation";changed();}}
     public void monitor(int interval){if(!ready||busy()||liveKind!=0||session!=null){monitorStatus="Connect ring and finish current operation";changed();return;}monitorStatus="Awaiting ring confirmation";changed();queue(tx,command(0x16,2,interval==0?2:1,interval==0?5:interval));h.postDelayed(()->readSettings(),800);}
 
     public void measure(int kind){if(!ready||busy()||session!=null||liveKind!=0){liveStatus="Connect ring and finish current operation";changed();return;}beginLive(kind);}
-    void beginLive(int kind){if(!ready)return;liveKind=kind;liveValue=-1;lastLive=0;liveStatus="Measuring • wear ring snugly";long token=++liveToken;queue(tx,command(0x69,kind,1));schedulePoll(token);
-        // Single measurements end after 90 seconds if no class is active.
-        h.postDelayed(()->{if(liveToken==token&&session==null&&liveKind!=0){stopLive();if(lastLive==0)liveStatus="No valid reading returned";changed();}},90000);
+    void beginLive(int kind){
+        if(!ready||session!=null)return;
+        liveKind=kind;liveValue=-1;lastLive=0;lastPulseElapsed=0;liveStatus="Measuring • wear ring snugly";
+        long token=++liveToken;queue(tx,command(0x69,kind,1));schedulePoll(token);
+        // Only the standalone measurement has a 90-second limit.
+        h.postDelayed(()->{if(liveToken==token&&session==null&&liveKind!=0){
+            boolean hadReading=lastLive!=0;stopLive();if(!hadReading)liveStatus="No valid reading returned";changed();
+        }},90000);changed();
     }
-    void schedulePoll(long token){h.postDelayed(()->{if(token!=liveToken||liveKind==0||!ready)return;if(liveKind==1)queue(tx,command(0x1e,0x33));else queue(tx,command(0x69,liveKind,3));schedulePoll(token);},5000);}
-    void recordValue(int v){long now=System.currentTimeMillis();if(now-lastLive<800)return;lastLive=now;liveValue=v;liveStatus="Live reading • "+v+(liveKind==1?" bpm":"%");String k=liveKind==1?"heart":"oxygen";capabilities.put(liveKind==1?"Live heart rate":"Live oxygen","Valid response received");
-        store.insert(Collections.singletonList(new Point(k,now,v,"Ring live","On-demand reading")));
-        if(session!=null&&!session.paused&&liveKind==1){store.sample(session.start,now,v);session.packets++;session.end=now;store.save(session);}changed();
+    void schedulePoll(long token){
+        h.postDelayed(()->{if(token!=liveToken||liveKind==0||!ready||session!=null)return;
+            if(!writing&&writes.isEmpty()){
+                if(liveKind==1)queue(tx,command(0x1e,0x33));else queue(tx,command(0x69,liveKind,3));
+            }
+            schedulePoll(token);
+        },5000);
     }
-    public void stopLive(){if(liveKind!=0&&ready)queue(tx,command(0x6a,liveKind,0,0));liveKind=0;liveToken++;liveStatus="Measurement stopped";changed();}
+    void startClassStream(int mode,long delay){
+        if(!ready||session==null||session.paused||classStartPending||classHeart!=null)return;
+        final RingStore.Session owner=session;final long token=++liveToken;classStartPending=true;
+        liveStatus=mode==0?"Starting continuous HR • waiting for pulse":"Retrying continuous HR • waiting for pulse";changed();
+        h.postDelayed(()->{
+            if(token!=liveToken)return;
+            classStartPending=false;
+            if(!ready||session!=owner||owner.paused)return;
+            liveKind=1;liveValue=-1;lastLive=0;lastPulseElapsed=0;
+            classHeart=new ClassHeartStream(mode,SystemClock.elapsedRealtime());
+            line("CLASS HR start selector="+classHeart.sensor()+" variant="+mode);
+            queue(tx,classHeart.startPacket());changed();
+        },delay);
+    }
+    void checkClassStream(){
+        ClassHeartStream stream=classHeart;
+        if(stream==null||session==null||session.paused||!ready)return;
+        ClassHeartStream.Action action=stream.next(SystemClock.elapsedRealtime());
+        if(action==ClassHeartStream.Action.NONE)return;
+        if(action==ClassHeartStream.Action.RESTART){
+            int mode=stream.nextMode();line("CLASS HR no valid samples — switching variant");
+            stopLive();
+            if(ready)startClassStream(mode,1500);
+        }else{
+            queue(tx,stream.packet(action));
+            if(action!=ClassHeartStream.Action.REALTIME_POLL){liveStatus="Refreshing HR stream • waiting for pulse";changed();}
+        }
+    }
+    void recordValue(int v){
+        long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        if(lastPulseElapsed>0&&elapsed-lastPulseElapsed<800)return;
+        if(session!=null&&(session.paused||classHeart==null||liveKind!=1))return;
+        lastLive=now;lastPulseElapsed=elapsed;liveValue=v;liveStatus="Live reading • "+v+(liveKind==1?" bpm":"%");String k=liveKind==1?"heart":"oxygen";
+        capabilities.put(liveKind==1?"Live heart rate":"Live oxygen","Valid response received");
+        if(classHeart!=null)classHeart.pulse(elapsed);
+        store.insert(Collections.singletonList(new Point(k,now,v,"Ring live",session==null?"On-demand reading":"Class recording")));
+        if(session!=null&&!session.paused&&classHeart!=null){store.sample(session.start,now,v);session.packets++;session.end=now;store.save(session);}changed();
+    }
+    public void stopLive(){
+        // Cancel scheduled starts and polls before queuing stop. Discard pending
+        // measurement commands, but preserve unrelated battery/history writes.
+        int kind=liveKind;ClassHeartStream stream=classHeart;
+        liveKind=0;liveToken++;classHeart=null;classStartPending=false;liveValue=-1;lastLive=0;lastPulseElapsed=0;
+        writes.removeIf(w->w.c==tx&&w.bytes.length==16&&(u(w.bytes,0)==0x69||u(w.bytes,0)==0x1e));
+        if(kind!=0&&ready)queue(tx,stream==null?command(0x6a,kind,0,0):stream.stopPacket());
+        liveStatus="Measurement stopped";changed();
+    }
     final BroadcastReceiver bridge=new BroadcastReceiver(){
         @Override public void onReceive(Context ctx,Intent i){
             if(!"com.mike.ring.CLASS_EVENT".equals(i.getAction())||!prefs.getBoolean("bridgeEnabled",false))return;
@@ -353,16 +415,17 @@ public final class RingService extends Service {
     };
     public void startClass(String kind,String mode,String detail){
         if(session!=null||mode.equals("Off")){liveStatus="Choose Teaching, Practice or Participating first";changed();return;}
-        if(liveKind!=0)stopLive();
+        boolean stoppingSpot=liveKind!=0;
+        if(stoppingSpot)stopLive();
         if(busy()){operationToken++;job=null;jobs.clear();syncRunning=false;syncStatus="Sync paused for class";writes.clear();}
-        if(!ready)reconnect(false);
-        session=new RingStore.Session();session.start=session.end=session.segment=System.currentTimeMillis();session.kind=kind;session.mode=mode;session.detail=detail;session.active=true;store.save(session);holdWake();if(ready)beginLive(1);else liveStatus="Class timer running • waiting for ring";changed();
+        session=new RingStore.Session();session.start=session.end=session.segment=System.currentTimeMillis();session.kind=kind;session.mode=mode;session.detail=detail;session.active=true;store.save(session);holdWake();
+        if(ready)startClassStream(0,stoppingSpot?1500:0);else{liveStatus="Class timer running • waiting for ring";reconnect(true);}changed();
     }
     void holdWake(){try{if(wake==null){wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"ringstudio:class");wake.setReferenceCounted(false);}if(!wake.isHeld())wake.acquire(4*60*60*1000L);}catch(Exception e){line(e.toString());}}
     void releaseWake(){if(wake!=null&&wake.isHeld())wake.release();}
     public void pauseClass(){if(session==null||session.paused)return;session.activeMs=session.duration();session.end=System.currentTimeMillis();session.paused=true;store.save(session);stopLive();releaseWake();changed();}
-    public void resumeClass(){if(session==null||!session.paused)return;session.paused=false;session.segment=System.currentTimeMillis();session.end=session.segment;store.save(session);holdWake();if(ready)beginLive(1);else liveStatus="Class timer running • waiting for ring";changed();}
-    public void finishClass(){if(session==null)return;session.activeMs=session.duration();session.end=System.currentTimeMillis();session.active=false;session.paused=false;store.save(session);session=null;bridgeId="";prefs.edit().remove("activeBridgeId").apply();stopLive();releaseWake();changed();}
+    public void resumeClass(){if(session==null||!session.paused)return;session.paused=false;session.segment=System.currentTimeMillis();session.end=session.segment;store.save(session);holdWake();if(ready)startClassStream(0,1500);else{liveStatus="Class timer running • waiting for ring";reconnect(true);}changed();}
+    public void finishClass(){if(session==null)return;session.activeMs=session.duration();session.end=System.currentTimeMillis();session.active=false;session.paused=false;store.save(session);completedRevision++;session=null;bridgeId="";prefs.edit().remove("activeBridgeId").apply();stopLive();releaseWake();changed();}
     public void track(String label){if(session!=null){store.marker(session.start,label);changed();}}
     @Override public void onDestroy(){stopped=true;if(bridgeRegistered)unregisterReceiver(bridge);if(session!=null)pauseClass();releaseWake();stopScan();closeGatt();h.removeCallbacksAndMessages(null);store.close();super.onDestroy();}
 }

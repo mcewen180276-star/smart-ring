@@ -21,7 +21,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Test protocol, discovery and reading guidance
+      - name: Test protocol, discovery, guidance and workout recording
         run: bash tests/run.sh
       - name: Restore permanent signing key
         env:
@@ -40,18 +40,18 @@ jobs:
           export RING_KEYSTORE_PATH="$RUNNER_TEMP/ringstudio.keystore"
           gradle assembleRelease --no-daemon
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Smart-Ring-Studio-V1.0.3.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Smart-Ring-Studio-V1.0.3.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Smart-Ring-Studio-V1.0.4.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Smart-Ring-Studio-V1.0.4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Ring-Studio-V1.0.3
+          name: Smart-Ring-Studio-V1.0.4
           path: dist/*.apk
       - name: Publish release
         if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.3 dist/Smart-Ring-Studio-V1.0.3.apk --title "Smart Ring Studio V1.0.3" --notes $'versionCode: 13\nReading explanations, practical guidance, previous-period comparisons and class reading context. Existing ring connection and signing preserved.'
+          gh release create v1.0.4 dist/Smart-Ring-Studio-V1.0.4.apk --title "Smart Ring Studio V1.0.4" --notes $'versionCode: 14\nContinuous class HR with stalled stream recovery and completed workouts on Today. Existing ring pairing, database and signing identity preserved.'
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/ringstudio.keystore"
